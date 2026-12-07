@@ -13,7 +13,8 @@ calculate_MDF(
   chamber_area_m2,
   pressure_pa = 101325,
   ideal_constant = 8.314,
-  ghg = "co2"
+  ghg = "co2",
+  mdf_method = c("christiansen", "maier")
 )
 }
 \arguments{
@@ -21,7 +22,8 @@ calculate_MDF(
 
 \item{closure_time_s}{Closure time of the measurement (seconds).}
 
-\item{data_point_n}{Number of data points recorded during the closure period.}
+\item{data_point_n}{Number of data points recorded during the closure period. Required, but
+only used by \code{mdf_method = "maier"}.}
 
 \item{chamber_volume_m3}{Internal volume of the chamber (m\eqn{^3}).}
 
@@ -36,6 +38,12 @@ Default 8.314.}
 
 \item{ghg}{Greenhouse gas type: \code{"co2"}, \code{"ch4"}, or \code{"n2o"}.
 Default \code{"co2"}.}
+
+\item{mdf_method}{Form of the MDF. \code{"christiansen"} (default): precision / closure time
+(Christiansen et al. 2015, p. 50; also goFlux). \code{"maier"}: precision / (closure time *
+sqrt(\code{data_point_n})) (Maier et al. 2022, Eq. 4).
+There is no agreed form. The Maier form is lenient for a regression slope: with independent
+noise it is about 0.3 of the slope's standard error, so most closures without any flux still exceed it.}
 }
 \value{
 A named list with \code{MDF} (numeric,
@@ -54,4 +62,14 @@ calculate_MDF(
   temperature_C     = 25,
   chamber_area_m2   = 0.07
 )
+}
+\references{
+Christiansen, J. R., Outhwaite, J., & Smukler, S. M. (2015). Comparison of CO2, CH4 and N2O
+soil-atmosphere exchange measured in static chambers with cavity ring-down spectroscopy and gas
+chromatography. \emph{Agricultural and Forest Meteorology}, 211-212, 48-57.
+\doi{10.1016/j.agrformet.2015.06.004}
+
+Maier, M., et al. (2022). Introduction of a guideline for measurements of greenhouse gas fluxes
+from soils using non-steady-state chambers. \emph{Journal of Plant Nutrition and Soil Science},
+185(4), 447-461. \doi{10.1002/jpln.202200199}
 }

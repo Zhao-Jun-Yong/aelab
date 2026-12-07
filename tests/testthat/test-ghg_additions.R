@@ -9,7 +9,7 @@ fit_rmse <- function(fit_type, ...) {
   list(y = y,
        r = calculate_regression(dat, ref1, "CO2", reference_time = "date_time", site = "site",
                                 analyzer_code = "a", fit_type = fit_type, window_type = "fixed",
-                                duration_minutes = 5, ...))
+                                duration_minutes = 5, ..., start_offset_s = 0))
 }
 
 test_that("rmse, data_ratio and start_conc describe the fitted window", {
@@ -59,7 +59,7 @@ test_that("exp_hm works through calculate_regression() and plot_ghg_flux()", {
   elapsed <- 0:419
   dat <- data.frame(real_datetime = t0 + elapsed, CO2 = 500 - 100 * exp(-0.01 * elapsed))
   r <- calculate_regression(dat, ref1, "CO2", reference_time = "date_time", site = "site",
-                            analyzer_code = "a", fit_type = "exp_hm", duration_minutes = 5)
+                            analyzer_code = "a", fit_type = "exp_hm", duration_minutes = 5, start_offset_s = 0)
   expect_identical(r$fit_used, "exp_hm")
   expect_equal(r$slope, 1, tolerance = 1e-3)  # b (Cm - C0) = 0.01 * 100 at t_zero = 0
   expect_s3_class(plot_ghg_flux(dat, r, "CO2"), "ggplot")
@@ -130,7 +130,7 @@ test_that("slope_se is the Santer-corrected standard error of a linear slope", {
   y <- 400 + 0.1 * (0:419) + as.numeric(stats::arima.sim(list(ar = 0.8), 420, sd = 0.3))
   dat <- data.frame(real_datetime = t0 + 0:419, CO2 = y)
   args <- list(dat, ref1, "CO2", reference_time = "date_time", site = "site", analyzer_code = "a",
-               duration_minutes = 5)
+               duration_minutes = 5, start_offset_s = 0)
   r <- do.call(calculate_regression, c(args, fit_type = "linear"))
   m <- stats::lm(y[1:301] ~ I(0:300))
   r1 <- stats::acf(stats::residuals(m), lag.max = 1, plot = FALSE)$acf[2]
@@ -144,7 +144,7 @@ test_that("slope_se is the Santer-corrected standard error of a linear slope", {
   # other models: NA
   sat <- data.frame(real_datetime = t0 + 0:419, CO2 = 500 - 100 * exp(-0.01 * (0:419)))
   hm <- calculate_regression(sat, ref1, "CO2", reference_time = "date_time", site = "site",
-                             analyzer_code = "a", fit_type = "exp_hm", duration_minutes = 5)
+                             analyzer_code = "a", fit_type = "exp_hm", duration_minutes = 5, start_offset_s = 0)
   expect_true(is.na(hm$slope_se))
 })
 
@@ -170,4 +170,16 @@ test_that("slope_se follows the slope in CH4 bubble closures and their review", 
   tot <- apply_ch4_review(reg, dec_t)
   expect_false(is.na(reg$slope_se[1]) || is.na(reg$rmse[1]))
   expect_true(is.na(tot$slope_se[1]) && is.na(tot$rmse[1]))
+})
+
+test_that("the default 30 s dead band applies to fixed windows only", {
+  set.seed(2)
+  dat <- data.frame(real_datetime = t0 + 0:599, CO2 = 400 + 0.1 * (0:599) + stats::rnorm(600, 0, 0.5))
+  fit <- function(...) suppressMessages(calculate_regression(
+    dat, ref1, "CO2", duration_minutes = 6, instrument_precision = 3.5, ...))
+  expect_equal(fit(), fit(start_offset_s = 30))
+  expect_equal(fit()$start_time, t0 + 30)
+  expect_equal(fit()$end_time, t0 + 390)
+  expect_equal(fit(window_type = "sliding"), fit(window_type = "sliding", start_offset_s = 0))
+  expect_equal(fit(window_type = "pareto"), fit(window_type = "pareto", start_offset_s = 0))
 })

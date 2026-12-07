@@ -76,7 +76,7 @@ test_that("calculate_regression output is unchanged: synthetic traces", {
   s <- synthetic()
   one <- function(...) quiet(calculate_regression(
     s$data, s$ref, ghg = "CH4", reference_time = "date_time", site = "site",
-    analyzer_code = "x", duration_minutes = 5, ...))
+    analyzer_code = "x", start_offset_s = 0, duration_minutes = 5, ...))
   ref_over <- s$ref
   ref_over$duration_minutes <- c(3, NA, NA, NA, 2, NA)
   ref_over$start_offset_s   <- c(NA, 20, NA, NA, NA, NA)
@@ -91,7 +91,7 @@ test_that("calculate_regression output is unchanged: synthetic traces", {
     min_obs  = one(fit_type = "linear", min_obs = 400),
     overrides = quiet(calculate_regression(
       s$data, ref_over, ghg = "CH4", reference_time = "date_time", site = "site",
-      analyzer_code = "x", duration_minutes = 5, fit_type = "linear")),
+      analyzer_code = "x", start_offset_s = 0, duration_minutes = 5, fit_type = "linear")),
     sliding  = one(fit_type = "linear", window_type = "sliding", num_rows = 200),
     bubble   = one(fit_type = "linear", bubble_detection = TRUE)
   )

@@ -132,13 +132,13 @@ test_that("plot_ghg_flux draws fit_used, labels the unit and warns on no data", 
                   CH4_unit = "ppb")
   ref <- data.frame(date_time = t0, site = "x", analyzer = "a")
   r <- calculate_regression(d, ref, "CH4", "date_time", "site", "a", fit_type = "quadratic",
-                            duration_minutes = 299 / 60)
+                            duration_minutes = 299 / 60, start_offset_s = 0)
   p <- plot_ghg_flux(d, r, "CH4")  # default fit_type = "linear", but fit_used is quadratic
   ln <- ggplot2::layer_data(p, 2)
   expect_equal(ln$y, 2000 + 2 * ln$x - 0.004 * ln$x^2, tolerance = 1e-3)
   expect_equal(p$labels$y, "CH4 (ppb)")
   ra <- calculate_regression(d, ref, "CH4", "date_time", "site", "a", fit_type = "auto", instrument_precision = 0.6,
-                             duration_minutes = 299 / 60)
+                             duration_minutes = 299 / 60, start_offset_s = 0)
   expect_s3_class(plot_ghg_flux(d, ra, "CH4", fit_type = "auto"), "ggplot")
   expect_warning(expect_null(plot_ghg_flux(transform(d, real_datetime = real_datetime + 86400), r, "CH4")),
                  "no window")
@@ -183,8 +183,10 @@ test_that("calculate_regression flags flat noisy signal as zero", {
 
 test_quiet("instrument_precision marks below_mdf without overriding the flag", {
   elapsed <- seq(0, 419)
-  # slope = 0.0001 ppm/s; 419 s window, 420 readings: min detectable = precision / (419 * sqrt(420)),
-  # which is 0.000116 ppm/s for precision 1 (> slope, so below_mdf is TRUE) and 0.0000116 for 0.1 (FALSE)
+  # slope = 0.0001 ppm/s; 419 s window, 420 readings. Minimum detectable slope in ppm/s:
+  # precision 1:    christiansen 0.00239 (TRUE),  maier 0.000116 (TRUE)
+  # precision 0.1:  christiansen 0.000239 (TRUE), maier 0.0000116 (FALSE): the slope lies between the two
+  # precision 0.01: christiansen 0.0000239 (FALSE)
   data <- data.frame(
     real_datetime = seq.POSIXt(from = as.POSIXct("2024-12-16 12:00:00"),
                                by = "sec", length.out = 420),
@@ -209,7 +211,19 @@ test_quiet("instrument_precision marks below_mdf without overriding the flag", {
   expect_true(is.na(result_no_prec$below_mdf))
   expect_equal(result_with_prec$flag, "ok")
   expect_true(result_with_prec$below_mdf)
-  expect_false(result_small_prec$below_mdf)
+  expect_true(result_small_prec$below_mdf)
+
+  run <- function(...) calculate_regression(data, ref, "CH4", ...)
+  expect_false(run(instrument_precision = 0.01)$below_mdf)
+  expect_true(run(instrument_precision = 1, mdf_method = "maier")$below_mdf)
+  maier <- run(instrument_precision = 0.1, mdf_method = "maier")
+  expect_false(maier$below_mdf)
+  # only below_mdf depends on the method
+  other <- setdiff(names(maier), "below_mdf")
+  expect_equal(maier[other], result_small_prec[other])
+  flux <- function(x) calculate_ghg_flux(cbind(x, area = 0.07, volume = 8, temp = 25))$flux
+  expect_equal(flux(maier), flux(result_small_prec))
+  expect_error(run(mdf_method = "other"), "should be one of")
 })
 
 test_that("calculate_regression exp_tz fits exponential signal and returns positive slope", {
@@ -359,7 +373,7 @@ test_quiet("calculate_regression quadratic fit returns initial slope (linear coe
   result <- calculate_regression(data, ref, "CH4",
                                  reference_time = "date_time",
                                  site = "site", analyzer_code = "TEST",
-                                 fit_type = "quadratic")
+                                 fit_type = "quadratic", start_offset_s = 0)
   expect_equal(result$slope, 0.01, tolerance = 1e-4)
   expect_gt(result$r_square, 0.99)
 })
@@ -380,12 +394,12 @@ test_that("calculate_regression kappamax falls back to linear when b exceeds thr
                                       reference_time = "date_time",
                                       site = "site", analyzer_code = "TEST",
                                       fit_type = "exp_tz", window_type = "fixed",
-                                      duration_minutes = 1, min_obs = 20)
+                                      duration_minutes = 1, min_obs = 20, start_offset_s = 0)
   result_kmax <- calculate_regression(data, ref, "CH4",
                                       reference_time = "date_time",
                                       site = "site", analyzer_code = "TEST",
                                       fit_type = "exp_tz", window_type = "fixed",
-                                      duration_minutes = 1, kappamax = 0.05, min_obs = 20)
+                                      duration_minutes = 1, kappamax = 0.05, min_obs = 20, start_offset_s = 0)
   expect_false(is.na(result_exp$b_param))
   expect_gt(result_exp$b_param, 0.05)           # b >> kappamax triggers fallback
   expect_false(isTRUE(all.equal(result_exp$slope, result_kmax$slope, tolerance = 0.001)))
@@ -415,7 +429,7 @@ test_that("bubble detection works in seconds: 5 s sampling and a 60 s gap", {
     calculate_regression(data.frame(real_datetime = t0 + sec, CH4 = ch4),
                          data.frame(date_time = t0, site = "x", analyzer = "a"), "CH4",
                          reference_time = "date_time", site = "site", analyzer_code = "a",
-                         window_type = "fixed", duration_minutes = 299 / 60, bubble_detection = TRUE)
+                         window_type = "fixed", duration_minutes = 299 / 60, bubble_detection = TRUE, start_offset_s = 0)
   }
   set.seed(1)
   sec <- 0:299
@@ -645,6 +659,16 @@ test_that("apply_ch4_review applies decisions", {
   reg_p$below_mdf <- FALSE; reg_p$below_mdf_regression <- TRUE
   out_p <- apply_ch4_review(reg_p, dec)
   expect_equal(out_p$below_mdf, c(TRUE, FALSE))
+  # mdf_method reaches both the total (below_mdf) and the regression fit (below_mdf_regression):
+  # both slopes are about 2e-4, the limits for precision 0.6 are 2e-3 (christiansen) and 1.2e-4 (maier)
+  reg_c <- calculate_regression(d, ref, "CH4", "date_time", "site", "a", duration_minutes = 299 / 60,
+                                bubble_detection = TRUE, instrument_precision = 0.6)
+  reg_m <- calculate_regression(d, ref, "CH4", "date_time", "site", "a", duration_minutes = 299 / 60,
+                                bubble_detection = TRUE, instrument_precision = 0.6, mdf_method = "maier")
+  expect_true(all(reg_c$below_mdf, reg_c$below_mdf_regression))
+  expect_false(any(reg_m$below_mdf, reg_m$below_mdf_regression))
+  same <- setdiff(names(reg_c), c("below_mdf", "below_mdf_regression"))
+  expect_equal(reg_m[same], reg_c[same])
 
   tmpl <- ch4_review_template(reg)
   expect_equal(nrow(tmpl), sum(reg$review_needed))
@@ -827,7 +851,7 @@ test_quiet("per-row duration_minutes overrides global parameter", {
                                  reference_time = "date_time",
                                  site = "site", analyzer_code = "TEST",
                                  fit_type = "linear", window_type = "fixed",
-                                 duration_minutes = 7)
+                                 duration_minutes = 7, start_offset_s = 0)
   expect_equal(result$flag, "ok")
   expect_true(!is.na(result$end_time))
   # Window should end at 10:01:00, not 10:07:00
@@ -1090,7 +1114,7 @@ test_that("min_obs: too few readings give no_data; n_obs counts the window", {
   ref <- data.frame(date_time = t0, site = "P1", analyzer = "a")
   reg <- function(n, ...) calculate_regression(
     data.frame(real_datetime = t0 + seq(0, 200, length.out = n), CH4 = 2 + seq(0, 0.5, length.out = n) + rep_len(c(0, 1e-3), n)),
-    ref, "CH4", reference_time = "date_time", site = "site", analyzer_code = "a", duration_minutes = 5, ...)
+    ref, "CH4", reference_time = "date_time", site = "site", analyzer_code = "a", duration_minutes = 5, ..., start_offset_s = 0)
   expect_equal(reg(2, min_obs = 1)$flag, "no_data")       # a line through 2 points always has R2 = 1
   expect_equal(reg(3, min_obs = 1)$flag, "ok")
   expect_equal(reg(3, min_obs = 1, fit_type = "quadratic")$flag, "no_data")

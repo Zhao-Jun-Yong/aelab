@@ -1,3 +1,19 @@
+# aelab (development version)
+
+* **`calculate_regression()` skips the first 30 s by default**: `start_offset_s` is now 30 for
+  `window_type = "fixed"` (it was 0). The window keeps its length, so it also ends 30 s later. Slopes and
+  fluxes of calls that relied on the default change; use `start_offset_s = 0` for the 1.2.0 results. With
+  `bubble_detection = TRUE` the CH4 total and the bubble search also start at 30 s. `"sliding"` and
+  `"pareto"` windows do not change.
+* `calculate_regression()` and `calculate_MDF()` gain `mdf_method`, the form of the minimum detectable
+  flux. There is no agreed form in the literature. `"christiansen"` is `precision / duration` (Christiansen
+  et al. 2015, p. 50; also goFlux); `"maier"` is `precision / (duration * sqrt(n))` (Maier et al. 2022, Eq. 4).
+* **The default changes from 1.2.0**, which used the Maier form: it is now `"christiansen"`, so more closures
+  get `below_mdf = TRUE` and `calculate_MDF()` returns a value `sqrt(data_point_n)` times larger. Use
+  `mdf_method = "maier"` for the 1.2.0 results. Slopes, fluxes and `flag` do not change.
+* Reason: the Maier form is lenient for a regression slope. With independent noise it is about 0.3 of the
+  slope's standard error, so most closures without any flux exceed it.
+
 # aelab 1.2.0
 
 ## `below_mdf` follows Maier et al. (2022) Eq. 4

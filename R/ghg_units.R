@@ -163,12 +163,22 @@ convert_ghg_unit <- function(input, ghg, mass = "\u00b5g", area = "m2",
 }
 
 
+# Minimum detectable slope (MDF without the flux term V p / (A R T)), shared by calculate_MDF() and below_mdf.
+# "christiansen": Christiansen et al. (2015, p. 50); "maier": Maier et al. (2022, Eq. 4), n for t_c / p_s.
+.min_detectable_slope <- function(precision, duration_s, n, mdf_method) {
+  switch(mdf_method,
+    christiansen = precision / duration_s,
+    maier        = precision / (duration_s * sqrt(n)))
+}
+
+
 #' @title calculate_MDF
 #' @description Calculate the Minimum Detectable Flux (MDF) for a static chamber
 #'   GHG measurement system.
 #' @param precision_ppm Precision of the gas analyser (ppm).
 #' @param closure_time_s Closure time of the measurement (seconds).
-#' @param data_point_n Number of data points recorded during the closure period.
+#' @param data_point_n Number of data points recorded during the closure period. Required, but
+#'   only used by \code{mdf_method = "maier"}.
 #' @param chamber_volume_m3 Internal volume of the chamber (m\eqn{^3}).
 #' @param temperature_C Air temperature at the measurement location (\eqn{^\circ}C).
 #' @param chamber_area_m2 Base area of the chamber (m\eqn{^2}).
@@ -177,6 +187,11 @@ convert_ghg_unit <- function(input, ghg, mass = "\u00b5g", area = "m2",
 #'   Default 8.314.
 #' @param ghg Greenhouse gas type: \code{"co2"}, \code{"ch4"}, or \code{"n2o"}.
 #'   Default \code{"co2"}.
+#' @param mdf_method Form of the MDF. \code{"christiansen"} (default): precision / closure time
+#'   (Christiansen et al. 2015, p. 50; also goFlux). \code{"maier"}: precision / (closure time *
+#'   sqrt(\code{data_point_n})) (Maier et al. 2022, Eq. 4).
+#'   There is no agreed form. The Maier form is lenient for a regression slope: with independent
+#'   noise it is about 0.3 of the slope's standard error, so most closures without any flux still exceed it.
 #' @return A named list with \code{MDF} (numeric,
 #'   \eqn{\mu}g m\eqn{^{-2}} h\eqn{^{-1}}) and \code{unit} (string).
 #' @examples
@@ -188,11 +203,21 @@ convert_ghg_unit <- function(input, ghg, mass = "\u00b5g", area = "m2",
 #'   temperature_C     = 25,
 #'   chamber_area_m2   = 0.07
 #' )
+#' @references
+#' Christiansen, J. R., Outhwaite, J., & Smukler, S. M. (2015). Comparison of CO2, CH4 and N2O
+#' soil-atmosphere exchange measured in static chambers with cavity ring-down spectroscopy and gas
+#' chromatography. \emph{Agricultural and Forest Meteorology}, 211-212, 48-57.
+#' \doi{10.1016/j.agrformet.2015.06.004}
+#'
+#' Maier, M., et al. (2022). Introduction of a guideline for measurements of greenhouse gas fluxes
+#' from soils using non-steady-state chambers. \emph{Journal of Plant Nutrition and Soil Science},
+#' 185(4), 447-461. \doi{10.1002/jpln.202200199}
 #' @export
 calculate_MDF <- function(precision_ppm, closure_time_s, data_point_n,
                           chamber_volume_m3, temperature_C, chamber_area_m2,
                           pressure_pa = 101325, ideal_constant = 8.314,
-                          ghg = "co2") {
+                          ghg = "co2", mdf_method = c("christiansen", "maier")) {
+  mdf_method <- match.arg(mdf_method)
   if (any(c(precision_ppm, closure_time_s, data_point_n,
             chamber_volume_m3, temperature_C, chamber_area_m2) <= 0)) {
     stop("All parameters must be positive and non-zero.")
@@ -201,7 +226,7 @@ calculate_MDF <- function(precision_ppm, closure_time_s, data_point_n,
   if (!(ghg %in% c("co2", "ch4", "n2o")))
     stop("Invalid GHG type. Choose from 'co2', 'ch4', or 'n2o'.")
 
-  part1    <- precision_ppm / (closure_time_s * sqrt(data_point_n))
+  part1    <- .min_detectable_slope(precision_ppm, closure_time_s, data_point_n, mdf_method)
   part2    <- (chamber_volume_m3 * pressure_pa) /
                 (ideal_constant * (temperature_C + 273.15) * chamber_area_m2)
   MDF_umol <- part1 * part2 * 3600

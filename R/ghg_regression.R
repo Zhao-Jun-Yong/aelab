@@ -97,7 +97,8 @@ NULL
 #'   \emph{Windows}. \code{bubble_detection = TRUE} needs \code{"fixed"}: the other two
 #'   pick the best-fitting stretch, which avoids the bubbles.
 #' @param start_offset_s Seconds to skip from the reference time before the regression window starts.
-#'   Only used when \code{window_type = "fixed"}. Default 0.
+#'   Default 30 for \code{window_type = "fixed"} (0 up to aelab 1.2.0). The default is not applied to
+#'   \code{"sliding"} and \code{"pareto"}; a value given there only lengthens the period searched.
 #'   When \code{reference_df} contains a \code{start_offset_s} column, the per-row value (if not
 #'   \code{NA}) overrides this global parameter for that specific measurement.
 #' @param min_deadband,max_deadband,deadband_step Only used when \code{window_type = "pareto"}.
@@ -118,8 +119,7 @@ NULL
 #' @param instrument_precision Optional. Analyser precision (\eqn{1\sigma}{1 sigma}) in the same concentration unit as
 #'   the \code{ghg} column (ppb for LI-COR CH4/N2O, ppm for CO2). Used in three ways:
 #'   (1) minimum-detectable-slope check - \code{below_mdf} is \code{TRUE} when the absolute slope
-#'   falls below \code{instrument_precision / (window_duration_s * sqrt(n_obs))}, Maier et al. (2022, Eq. 4) without
-#'   its flux term (\code{n_obs} replaces their closure time divided by the sampling period); the flag is not changed, because
+#'   falls below the limit set by \code{mdf_method}; the flag is not changed, because
 #'   low fluxes with a good fit are kept (Gaudard et al. 2025; Maier et al. 2022); (2) kappamax for \code{fit_type = "auto"} - following Hueppi et al.
 #'   (2018), \eqn{\kappa_{max} = |\text{slope}_{lm}| / \text{precision}}, so that stronger
 #'   fluxes permit more curvature and near-detection-limit measurements are kept linear; (3) the slope-error score of \code{window_type = "pareto"}.
@@ -145,6 +145,13 @@ NULL
 #'   candidate) for a fit; fewer gives \code{flag = "no_data"}. Default 60, goFlux's
 #'   \code{warn.length} (about 1 min at 1 Hz; Rheault et al. 2024, goFlux package documentation),
 #'   where goFlux only warns. A fit also needs more readings than the model has parameters.
+#' @param mdf_method Minimum detectable slope used for \code{below_mdf}. \code{"christiansen"} (default):
+#'   \code{instrument_precision / window_duration_s} (Christiansen et al. 2015, p. 50; also goFlux).
+#'   \code{"maier"}: \code{instrument_precision / (window_duration_s * sqrt(n_obs))} (Maier et al. 2022,
+#'   Eq. 4, with \code{n_obs} for their closure time divided by the sampling period). Both without the flux term.
+#'   There is no agreed form. The Maier form is lenient for a regression slope: with independent
+#'   noise it is about 0.3 of the slope's standard error, so most closures without any flux still exceed it.
+#'   Only \code{below_mdf} depends on this choice, not the slope or \code{flag}.
 #' @return A tibble; see section \emph{Output columns}.
 #'
 #' @section Fit types and QC:
@@ -352,6 +359,15 @@ NULL
 #' Hoffmann, M., et al. (2017). A simple calculation algorithm to separate high-resolution CH4
 #' flux measurements into ebullition- and diffusion-derived components. \emph{Atmospheric
 #' Measurement Techniques}, 10, 109-118. \doi{10.5194/amt-10-109-2017}
+#'
+#' Christiansen, J. R., Outhwaite, J., & Smukler, S. M. (2015). Comparison of CO2, CH4 and N2O
+#' soil-atmosphere exchange measured in static chambers with cavity ring-down spectroscopy and gas
+#' chromatography. \emph{Agricultural and Forest Meteorology}, 211-212, 48-57.
+#' \doi{10.1016/j.agrformet.2015.06.004}
+#'
+#' Maier, M., et al. (2022). Introduction of a guideline for measurements of greenhouse gas fluxes
+#' from soils using non-steady-state chambers. \emph{Journal of Plant Nutrition and Soil Science},
+#' 185(4), 447-461. \doi{10.1002/jpln.202200199}
 #' @examples
 #' data(n2o)
 #' n2o_converted <- convert_time(n2o)
@@ -379,17 +395,19 @@ calculate_regression <- function(data, reference_df, ghg,
                                  reference_time = "date_time", site = "site", analyzer_code = NULL,
                                  duration_minutes = 7, num_rows = 300,
                                  fit_type = "linear", t_zero = 0,
-                                 window_type = "fixed", start_offset_s = 0,
+                                 window_type = "fixed", start_offset_s = 30,
                                  r2_threshold = 0.7, cor_threshold = 0.5,
                                  instrument_precision = NULL,
                                  kappamax = NULL,
                                  g_factor_threshold = NULL,
                                  min_deadband = 30, max_deadband = 60, deadband_step = 10,
                                  min_window_size = 60, cutoff_step = 10,
-                                 bubble_detection = FALSE, ch4_options = list(), min_obs = 60) {
+                                 bubble_detection = FALSE, ch4_options = list(), min_obs = 60,
+                                 mdf_method = c("christiansen", "maier")) {
 
   fit_type    <- match.arg(fit_type,    c("linear", "quadratic", "exp_tz", "exp_zhao18", "exp_hm", "auto"))
   window_type <- match.arg(window_type, c("sliding", "fixed", "pareto"))
+  mdf_method  <- match.arg(mdf_method)
   chk <- .check_regression_inputs(data, reference_df, ghg, reference_time, site, analyzer_code,
                                   fit_type, window_type, bubble_detection, ch4_options, min_obs,
                                   num_rows)
@@ -405,6 +423,8 @@ calculate_regression <- function(data, reference_df, ghg,
   } else {
     rep(NA_real_, nrow(reference_df))
   }
+  # the default dead band is for fixed windows; elsewhere the offset would lengthen the search period
+  if (missing(start_offset_s) && window_type != "fixed") start_offset_s <- 0
   start_offset_s_vec <- if ("start_offset_s" %in% names(reference_df)) {
     as.numeric(reference_df$start_offset_s)
   } else {
@@ -455,7 +475,7 @@ calculate_regression <- function(data, reference_df, ghg,
     # are kept as such (Gaudard et al. 2025, p. 4; fluxible SI Table A1) and sub-MDF fluxes
     # "should not be treated as zero fluxes or be discarded" (Maier et al. 2022, p. 457).
     below_mdf <- .below_mdf(fit$slope, as.numeric(difftime(fit$end_dt, fit$start_dt, units = "secs")),
-                            fit$n_obs, instrument_precision)
+                            fit$n_obs, instrument_precision, mdf_method)
 
     # g-factor: ratio of chosen slope to linear baseline slope (auto mode only).
     # Values far from 1 indicate the nonlinear model diverges strongly from linear.
@@ -476,7 +496,7 @@ calculate_regression <- function(data, reference_df, ghg,
     split <- NULL
     if (bubble_detection) {
       m <- .merge_ch4_split(sorted_data, ghg, ch4_opt, reference_datetime, fit, flag, g_factor,
-                            below_mdf, instrument_precision, cor_threshold, r2_threshold)
+                            below_mdf, instrument_precision, cor_threshold, r2_threshold, mdf_method)
       split <- m$split; reg_qc <- m$reg_qc
       fit$slope <- m$slope; fit$slope_se <- m$slope_se; fit$r_square <- m$r_square
       fit$rmse <- m$rmse; fit$cor <- m$cor
@@ -701,22 +721,18 @@ calculate_regression <- function(data, reference_df, ghg,
     if (r2 >= r2_threshold) "ok" else "discard"
 }
 
-# TRUE when |slope| is below precision / (duration * sqrt(n)), the minimum detectable slope: Maier et al.
-# (2022, Eq. 4) with the flux term V p / (A R T) divided out. Maier's t_c / p_s is replaced by the readings
-# counted in the fitted window (n) and t_c by the window's duration. NA without a precision, a slope,
-# a positive duration or at least one reading.
-# shortcut: the sqrt(n) assumes independent readings (Maier does not state it); true for the flat N2O
-# closures tested on 2026-11-07, not tested for CH4/CO2 (linear residuals there hold curvature).
-.below_mdf <- function(slope, duration_s, n, instrument_precision) {
+# TRUE when |slope| is below .min_detectable_slope(), with the fitted window's duration and readings (n).
+# NA without a precision, a slope, a positive duration or at least one reading.
+.below_mdf <- function(slope, duration_s, n, instrument_precision, mdf_method) {
   if (is.null(instrument_precision) || is.na(slope) || !isTRUE(duration_s > 0) || !isTRUE(n > 0)) return(NA)
-  abs(slope) < instrument_precision / (duration_s * sqrt(n))
+  abs(slope) < .min_detectable_slope(instrument_precision, duration_s, n, mdf_method)
 }
 
 # CH4 split of one closure's final window (.separate_ch4) merged with its regression result.
 # Returns the split, the regression's own QC (kept as *_regression) and the updated slope,
 # r_square, cor, flag, g_factor and below_mdf.
 .merge_ch4_split <- function(sorted_data, ghg, ch4_opt, reference_datetime, fit, flag, g_factor,
-                             below_mdf, instrument_precision, cor_threshold, r2_threshold) {
+                             below_mdf, instrument_precision, cor_threshold, r2_threshold, mdf_method) {
   win <- if (is.na(fit$start_dt)) sorted_data[0, ] else
     sorted_data[sorted_data$real_datetime >= fit$start_dt & sorted_data$real_datetime <= fit$end_dt, ]
   split <- .separate_ch4(as.numeric(win$real_datetime), as.numeric(win[[ghg]]), ch4_opt,
@@ -742,7 +758,8 @@ calculate_regression <- function(data, reference_df, ghg,
       cor <- split$diff_cor
       flag <- if (is.na(split$diff_r2)) NA_character_ else .qc_flag(cor, r_square, cor_threshold, r2_threshold)
     }
-    if (!is.null(instrument_precision)) below_mdf <- .below_mdf(slope, split$total_s, nrow(win), instrument_precision)
+    if (!is.null(instrument_precision))
+      below_mdf <- .below_mdf(slope, split$total_s, nrow(win), instrument_precision, mdf_method)
   }
   list(split = split, reg_qc = reg_qc, slope = slope, slope_se = slope_se, r_square = r_square,
        rmse = rmse, cor = cor, flag = flag, g_factor = g_factor, below_mdf = below_mdf)

@@ -75,7 +75,7 @@ Now, we can perform regressions on the GHG concentrations using `calculate_regre
 Two window modes are available via `window_type`:
 
 - **`"sliding"`**: moves a fixed-length sub-window (default `num_rows = 300` rows ≈ 5 min) across the full measurement period and keeps the position with the highest R². Useful when the exact measurement start is uncertain.
-- **`"fixed"`** (default): fits a single window of `duration_minutes` starting at `start_offset_s` seconds after the reference time. More reproducible — all gases are evaluated over the same interval. The first 30 s of chamber deployment — the "dead band" — are mechanically disturbed; skipping them with `start_offset_s = 30` is recommended.
+- **`"fixed"`** (default): fits a single window of `duration_minutes` starting at `start_offset_s` seconds after the reference time. More reproducible — all gases are evaluated over the same interval. The first 30 s of chamber deployment — the "dead band" — are mechanically disturbed; they are skipped by default (`start_offset_s = 30`; it was 0 up to aelab 1.2.0).
 
 ```{r}
 # Sliding window: best 5-min sub-window within 7-min period
@@ -83,7 +83,7 @@ calculate_regression(ch4, ref, ghg = "CH4", reference_time = "date_time",
                      site = "site", analyzer_code = "1337", window_type = "sliding",
                      duration_minutes = 7, num_rows = 300)
 
-# Fixed window: regress from t+30 s to t+7 min (skips dead band)
+# Fixed window: skips the 30-s dead band, then fits 7 min (the defaults)
 calculate_regression(ch4, ref, ghg = "CH4", reference_time = "date_time",
                      site = "site", analyzer_code = "1337",
                      window_type = "fixed", start_offset_s = 30)
@@ -128,7 +128,7 @@ The flag is a label only: `calculate_regression()` keeps the fitted slope for ev
 
 Two optional parameters add to the quality control:
 
-- **`instrument_precision`**: analyser precision in the unit of the gas column (ppm for CO2, ppb for LI-COR CH4 and N2O). Slopes whose absolute value falls below `precision / (window_duration_s * sqrt(n_obs))` get `below_mdf = TRUE` (Maier et al. 2022, Eq. 4); their `flag` does not change. Also used by `fit_type = "auto"` to compute κ~max~ per measurement.
+- **`instrument_precision`**: analyser precision in the unit of the gas column (ppm for CO2, ppb for LI-COR CH4 and N2O). Slopes whose absolute value falls below the minimum detectable slope get `below_mdf = TRUE`; their `flag` does not change. There is no agreed form of this limit, so `mdf_method` sets it: `"christiansen"` (default) is `precision / window_duration_s` (Christiansen et al. 2015, p. 50; also goFlux), and `"maier"` is `precision / (window_duration_s * sqrt(n_obs))` (Maier et al. 2022, Eq. 4), which is lenient for a regression slope: most closures without any flux still exceed it. Also used by `fit_type = "auto"` to compute κ~max~ per measurement.
 - **`g_factor_threshold`**: when `fit_type = "auto"` selects a nonlinear model, the g-factor (chosen slope / linear baseline slope) is computed and recorded in the `g_factor` output column. If `abs(g_factor) > g_factor_threshold`, the flag is overridden to `"discard"` (Gaudard et al. 2025). Default `NULL` (disabled).
 
 ### Method 2: Type directly in R
@@ -302,7 +302,7 @@ convert_ghg_unit("0.002 ± 0.003", ghg = "ch4", mass = "mmol", area = "m2", time
 
 ### `calculate_MDF()`
 
-`calculate_MDF()` calculates the Minimum Detectable Flux (MDF) for a static chamber system. This is useful for evaluating whether a gas analyser is precise enough to detect fluxes at the expected magnitude of the study site.
+`calculate_MDF()` calculates the Minimum Detectable Flux (MDF) for a static chamber system. This is useful for evaluating whether a gas analyser is precise enough to detect fluxes at the expected magnitude of the study site. `mdf_method` sets the form, as in `calculate_regression()`; `data_point_n` is only used by `"maier"`.
 
 ```{r}
 calculate_MDF(

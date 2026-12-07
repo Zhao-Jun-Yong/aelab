@@ -13,7 +13,7 @@
 `calculate_regression()` has been substantially extended:
 
 - **`fit_type = "auto"`** — automatic model selection per measurement window: tries linear → quadratic → `exp_tz` in order, accepting a more complex model only when its AICc is lower (Kutzbach et al. 2007), a quadratic only when it levels off rather than accelerates (Levy et al. 2011), and the exponential fit only when its curvature κ does not exceed `kappamax`. The model chosen is recorded in the new `fit_used` output column.
-- **`window_type = "fixed"` + `start_offset_s`** — regresses a single fixed window starting at a user-specified dead-bar offset (e.g. 30 s) after the reference time. Ensures all gases are regressed over the same time period. This is the default since v1.2.0; `"sliding"`, the earlier default, remains available.
+- **`window_type = "fixed"` + `start_offset_s`** — regresses a single fixed window starting at a dead-bar offset (default 30 s; 0 s up to v1.2.0) after the reference time. Ensures all gases are regressed over the same time period. This is the default since v1.2.0; `"sliding"`, the earlier default, remains available.
 - **Per-row window overrides** — `reference_df` may include optional `duration_minutes` and/or `start_offset_s` columns. When a row has a non-`NA` value, it overrides the global parameter for that measurement. Useful when individual closures have different deployment lengths or early-saturation artefacts.
 - **`kappamax`** — caps exponential curvature at a physically plausible maximum. When `fit_type = "auto"`, `kappamax` is computed automatically per window from the instrument precision (κmax = |linear slope| ÷ instrument 1σ precision; Hüppi et al. 2018).
 - **`analyzer_precision` dataset** — built-in lookup table of 1-second precision values (1σ, in each analyzer's reporting unit: ppb for LI-COR CH₄/N₂O, otherwise ppm) for LI-7810 (CH₄, CO₂) and LI-7820 (N₂O). `tidy_ghg_analyzer()` adds them to LI-COR data as `<gas>_prec` columns, which `fit_type = "auto"` and `window_type = "pareto"` use.
@@ -125,7 +125,7 @@ classDef bad fill:#fecaca,stroke:#dc2626,color:#111,stroke-width:1.5px
 | Setting | Default |
 |---|---|
 | `window_type` | `"fixed"` |
-| `start_offset_s`, `duration_minutes` | 0 s, 7 min (`duration_minutes` can also be a `reference_df` column) |
+| `start_offset_s`, `duration_minutes` | 30 s (fixed window), 7 min (`duration_minutes` can also be a `reference_df` column) |
 | `num_rows` (sliding) | 300 readings |
 | `min_deadband`, `max_deadband`, `deadband_step` | 30, 60, 10 s (grid 30 to 50 s) |
 | `min_window_size`, `cutoff_step` | 60 s, 10 s (cutoffs from 90 s to the last reading) |
@@ -184,6 +184,7 @@ classDef bad fill:#fecaca,stroke:#dc2626,color:#111,stroke-width:1.5px
 | `cor_threshold`, `r2_threshold` | 0.5, 0.7 |
 | `g_factor_threshold` | `NULL` (off); applied before the CH4 split, so a split closure no longer carries it |
 | `kappamax`, `t_zero` | `NULL`, 0 |
+| `mdf_method` | `"christiansen"`: `below_mdf` when the slope is below precision / duration (Christiansen et al. 2015, p. 50; goFlux). `"maier"`: precision / (duration × √n) (Maier et al. 2022, Eq. 4), lenient for a regression slope. There is no agreed form |
 | `bubble_detection` | `FALSE` |
 
 Flagged rows stay in the table and `calculate_ghg_flux()` does not filter on `flag`.

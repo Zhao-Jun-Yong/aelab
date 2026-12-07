@@ -3,9 +3,12 @@ test_that("calculate_MDF follows the formula and scales with molar mass", {
                chamber_volume_m3 = 0.0064, temperature_C = 25, chamber_area_m2 = 0.07)
   co2 <- do.call(calculate_MDF, c(args, ghg = "co2"))
   ch4 <- do.call(calculate_MDF, c(args, ghg = "ch4"))
-  # umol m-2 h-1: 1 / (300 * sqrt(300)) * (0.0064 * 101325) / (8.314 * 298.15 * 0.07) * 3600
-  umol <- 1 / (300 * sqrt(300)) * (0.0064 * 101325) / (8.314 * 298.15 * 0.07) * 3600
+  # umol m-2 h-1, christiansen (default): precision / time x flux term x 3600
+  umol <- 1 / 300 * (0.0064 * 101325) / (8.314 * 298.15 * 0.07) * 3600
   expect_equal(co2$MDF, umol * (12.011 + 2 * 15.999))
+  maier <- do.call(calculate_MDF, c(args, ghg = "co2", mdf_method = "maier"))
+  expect_equal(maier$MDF, co2$MDF / sqrt(300))
+  expect_error(do.call(calculate_MDF, c(args, mdf_method = "other")), "should be one of")
   expect_equal(ch4$MDF / co2$MDF, (12.011 + 4 * 1.008) / (12.011 + 2 * 15.999))
   expect_match(co2$unit, "g")
   expect_error(do.call(calculate_MDF, c(args, ghg = "n2")), "Invalid GHG")
