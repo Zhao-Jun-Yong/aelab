@@ -93,6 +93,20 @@ test_that("process_weather_mh parses MH format correctly", {
   expect_true("2024-03-01 00:30:00" %in% format(expanded$date_time))
 })
 
+test_that("process_weather_mh handles the small CWA special values", {
+  f <- tempfile(fileext = ".txt")
+  on.exit(unlink(f))
+  writeLines(c("# stno yyyymmddhh PS01 TX01 RH01 WD01 PP01",
+               "C0R660 2024030101 1010.0 -9.5 80 -9.5 -9.8",
+               "C0R660 2024030102 -9999.5 -99.5 -9995 1.2 -9.6"), f)
+  x <- process_weather_mh(f, expand_30min = FALSE)
+  expect_equal(x$air_temp, c(-9.5, NA))  # a real temperature
+  expect_equal(x$wind_ms, c(NA, 1.2))
+  expect_equal(x$rain_mm, c(0, NA))
+  expect_equal(x$pressure_hpa, c(1010, NA))
+  expect_equal(x$humidity, c(80, NA))
+})
+
 test_that("combine_weather_mh combines and de-duplicates", {
   f <- test_file("ex_weather_mh.txt")
   combined <- combine_weather_mh(c(f, f), expand_30min = FALSE)

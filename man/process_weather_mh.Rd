@@ -41,8 +41,9 @@ Element codes are renamed as: \code{PS01} -> \code{pressure_hpa},
   \code{WD01} -> \code{wind_ms}, \code{TX01} -> \code{air_temp},
   \code{RH01} -> \code{humidity}, \code{WD02} -> \code{wind_dir},
   \code{PP01} -> \code{rain_mm}. Only the codes present in the file are
-  returned. CWA missing-value codes (large negatives, e.g. -9991) are set to
-  \code{NA}. The timestamp \code{yyyymmddhh} uses hours 01-24, where hour 24
+  returned. CWA missing-value codes (e.g. -9.5, -99.5, -9991) are set to
+  \code{NA}: every negative value, or -90 and lower for air temperature. Trace
+  rain (-9.8) is set to 0. The timestamp \code{yyyymmddhh} uses hours 01-24, where hour 24
   denotes 00:00 of the following day.
 }
 \examples{

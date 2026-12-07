@@ -1,5 +1,7 @@
 # aelab (development version)
 
+* `process_weather_mh()` sets the small CWA missing-value codes (-9.5, -9.6, -9.7) to `NA` and trace rain
+  (-9.8) to 0. They were read as real values, so `rain_mm` changes for files with trace rain.
 * **`calculate_regression()` skips the first 30 s by default**: `start_offset_s` is now 30 for
   `window_type = "fixed"` (it was 0). The window keeps its length, so it also ends 30 s later. Slopes and
   fluxes of calls that relied on the default change; use `start_offset_s = 0` for the 1.2.0 results. With

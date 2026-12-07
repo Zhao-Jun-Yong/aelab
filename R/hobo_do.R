@@ -524,8 +524,9 @@ combine_weather_month <- function(file_path, start_month, end_month,
 #'   \code{WD01} -> \code{wind_ms}, \code{TX01} -> \code{air_temp},
 #'   \code{RH01} -> \code{humidity}, \code{WD02} -> \code{wind_dir},
 #'   \code{PP01} -> \code{rain_mm}. Only the codes present in the file are
-#'   returned. CWA missing-value codes (large negatives, e.g. -9991) are set to
-#'   \code{NA}. The timestamp \code{yyyymmddhh} uses hours 01-24, where hour 24
+#'   returned. CWA missing-value codes (e.g. -9.5, -99.5, -9991) are set to
+#'   \code{NA}: every negative value, or -90 and lower for air temperature. Trace
+#'   rain (-9.8) is set to 0. The timestamp \code{yyyymmddhh} uses hours 01-24, where hour 24
 #'   denotes 00:00 of the following day.
 #' @param file_path Path to the MH-format \code{.txt} file.
 #' @param station_id Optional character vector of station codes (e.g.
@@ -575,10 +576,12 @@ process_weather_mh <- function(file_path, station_id = NULL,
     RH01 = "humidity", WD02 = "wind_dir", PP01 = "rain_mm"
   )
 
-  # Coerce numerics; CWA missing-value codes are large negatives (-999x).
-  to_num <- function(x) {
+  # CWA special values are negative (-9.5, -99.5, -9995 ...; -9.8 is trace rain). Only air temperature
+  # can be below 0, and its codes are -99.5 and lower.
+  to_num <- function(x, code) {
     v <- suppressWarnings(as.numeric(x))
-    v[!is.na(v) & v <= -90] <- NA
+    if (code == "PP01") v[v %in% -9.8] <- 0
+    v[!is.na(v) & (if (code == "TX01") v <= -90 else v < 0)] <- NA
     v
   }
 
@@ -596,7 +599,7 @@ process_weather_mh <- function(file_path, station_id = NULL,
     stringsAsFactors = FALSE
   )
   for (code in intersect(names(code_map), col_names)) {
-    out[[code_map[[code]]]] <- to_num(df[[code]])
+    out[[code_map[[code]]]] <- to_num(df[[code]], code)
   }
 
   # Expand each hour H to the two 30-min marks (H-1):30 and H:00, matching
