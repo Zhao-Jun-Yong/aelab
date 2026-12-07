@@ -121,14 +121,14 @@ Each measurement receives a `flag` in the output:
 |---|---|
 | `ok` | R² ≥ threshold and correlation ≥ threshold |
 | `discard` | Detectable trend but poor fit (R² below threshold) |
-| `zero` | No detectable trend (correlation below threshold). A slope below precision ÷ window duration keeps its flag and gets `below_mdf = TRUE` |
+| `zero` | No detectable trend (correlation below threshold). A slope below the detection limit keeps its flag and gets `below_mdf = TRUE` (see `instrument_precision` below) |
 | `no_data` | Insufficient data in the window |
 
 The flag is a label only: `calculate_regression()` keeps the fitted slope for every flag, and nothing is dropped or set to zero. For a `zero` or `discard` closure, look at the fit (`plot_ghg_flux()`) and decide how to treat its slope. For CH4 closures with `bubble_detection = TRUE`, `flag` describes the diffusion fit only and is `NA` when there is no diffusion line; use `ch4_flag`, `review_needed` and `ch4_decision` there (see below).
 
-Two optional parameters tighten the quality control:
+Two optional parameters add to the quality control:
 
-- **`instrument_precision`**: analyser precision in the unit of the gas column (ppm for CO2, ppb for LI-COR CH4 and N2O). Slopes whose absolute value falls below `precision / window_duration_s` are flagged `"zero"` even if R² passes. Also used by `fit_type = "auto"` to compute κ~max~ per measurement.
+- **`instrument_precision`**: analyser precision in the unit of the gas column (ppm for CO2, ppb for LI-COR CH4 and N2O). Slopes whose absolute value falls below `precision / (window_duration_s * sqrt(n_obs))` get `below_mdf = TRUE` (Maier et al. 2022, Eq. 4); their `flag` does not change. Also used by `fit_type = "auto"` to compute κ~max~ per measurement.
 - **`g_factor_threshold`**: when `fit_type = "auto"` selects a nonlinear model, the g-factor (chosen slope / linear baseline slope) is computed and recorded in the `g_factor` output column. If `abs(g_factor) > g_factor_threshold`, the flag is overridden to `"discard"` (Gaudard et al. 2025). Default `NULL` (disabled).
 
 ### Method 2: Type directly in R
@@ -200,15 +200,17 @@ make_reference(
 
 ## Calculate the flux — `calculate_ghg_flux()`
 
-The equation we used to calculate the GHG flux was derived from Yong et al. (2024):
+The equation we used to calculate the GHG flux was derived from Yong et al. (2024), with terms for air pressure and water vapour as in goFlux (Rheault et al. 2024):
 
 $$
-F = \frac{(S \times V \times c)}{R \times T \times A}
+F = \frac{S \times V \times P \times (1 - x_{H_2O}) \times c}{R \times T \times A}
 $$
 
-where S is the slope obtained from the linear regression of GHG concentration changes over time (ppm s$^{-1}$; ppb slopes such as LI-COR CH4 and N2O are divided by 1000, using the `slope_unit` column that `calculate_regression()` takes from `tidy_ghg_analyzer()` data, or `conc_unit = "ppb"` when there is no such column), V is the chamber volume (liters), c is the conversion factor from seconds to hours, R is the ideal gas constant (0.082 L atm K$^{−1}$ mol$^{−1}$), T is the temperature inside the chamber (kelvin), and A is the surface area of the chamber (m$^2$).
+where S is the slope obtained from the linear regression of GHG concentration changes over time (ppm s$^{-1}$; ppb slopes such as LI-COR CH4 and N2O are divided by 1000, using the `slope_unit` column that `calculate_regression()` takes from `tidy_ghg_analyzer()` data, or `conc_unit = "ppb"` when there is no such column), V is the chamber volume (liters), P is the air pressure (atm), $x_{H_2O}$ is the water vapour mole fraction (mol mol$^{-1}$), c is the conversion factor from seconds to hours, R is the ideal gas constant (0.082 L atm K$^{−1}$ mol$^{−1}$), T is the temperature inside the chamber (kelvin), and A is the surface area of the chamber (m$^2$).
 
 Therefore, the function `calculate_ghg_flux()` requires a dataframe with columns for the slope, area, volume, and temperature. Note that the units of the parameters must match those described above, resulting in a flux with units of mmol m$^{-2}$ h$^{-1}$.
+
+Pressure and water vapour are optional: name a column with air pressure in kPa in `pressure` and one with water vapour in ppm in `h2o` (for example `h2o_start` from `calculate_regression()`), and the function converts them. Without them, P is 1 atm and the air is treated as dry.
 
 ```{r}
 results_ch4 <- calculate_regression(ch4, ref_direct, ghg = "CH4", reference_time = "date_time",

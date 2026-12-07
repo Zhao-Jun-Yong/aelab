@@ -1,4 +1,4 @@
-# aelab (development version)
+# aelab 1.2.0
 
 ## `below_mdf` follows Maier et al. (2022) Eq. 4
 
@@ -56,8 +56,6 @@
   `b (Cm - C0) exp(-b t0)` (fluxible's `exp_hm`, Gaudard et al. 2025; goFlux's HM fit has the same
   form), fitted to all readings by least squares. `C0` and `Cm` are fitted. It is selected by name only; `"auto"` does not use it (`window_type = "pareto"` works with it).
   Without curvature it gives an `NA` slope, as `exp_tz`.
-
-# aelab 1.2.0
 
 ## Workflow
 
