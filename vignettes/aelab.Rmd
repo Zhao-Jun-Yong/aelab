@@ -5,6 +5,7 @@ vignette: >
   %\VignetteIndexEntry{aelab}
   %\VignetteEngine{knitr::rmarkdown}
   %\VignetteEncoding{UTF-8}
+bibliography: references.bib
 ---
 
 ```{r setup, include=FALSE}
@@ -23,19 +24,15 @@ library(ggplot2)
 
 # Introduction
 
-The goal of achieving net zero emissions by 2050 is a significant driver of research focused on understanding greenhouse gas (GHG) flux dynamics and the autotrophic production of ecosystems. This ambitious target highlights the urgent need to explore how different ecosystems contribute to GHG emissions and how they can be managed to reduce these emissions effectively. To support this research, this R package offers a variety of useful tools designed to facilitate the analysis of data related to GHG flux and production in aquatic environments.
-
-This vignette is organized into four parts: **GHG flux calculation**, covering static-chamber flux measurements from raw analyser output through to a final flux estimate; **NEM calculation**, covering dissolved oxygen (DO) logger data and the resulting gross primary production (GPP), ecosystem respiration (ER), and net ecosystem metabolism (NEM); **Statistical analysis**, a set of helpers for descriptive statistics, outlier detection, normality testing, and group comparisons; and **Visualization**, plotting wrappers and colour palettes built on a shared theme.
+aelab processes aquatic field data: greenhouse gas (GHG) fluxes from static chambers and ecosystem metabolism from dissolved oxygen (DO) loggers, with helpers for statistics and plots. This vignette has four parts: **GHG flux calculation**, **NEM calculation**, **Statistical analysis** and **Visualization**.
 
 # GHG flux calculation
 
-Various techniques are used to measure greenhouse gas (GHG) flux, including eddy covariance (EC), the boundary layer method (BLM), and the static chamber method. This study provides R functions specifically designed to analyze data from GHG flux measurements using the static chamber method with a portable gas analyzer.
- 
+These functions handle static-chamber measurements made with a portable gas analyser.
+
 ## Load and process the raw data file — `tidy_ghg_analyzer()`
 
-First, we need to obtain necessary parameters from the raw data downloaded from the portable gas analyzer. We will remove unnecessary rows and columns and extract the GHG concentrations along with the corresponding date and time recorded by the analyzer using `tidy_ghg_analyzer()`. Additionally, this function will also eliminate any NaN values in the GHG data. Currently, this function supports raw data downloaded from:  
-(i) LI-COR Trace Gas Analyzer (LI-7810 and LI-7820).
-(ii) ABB LGR-ICOS Gas Analyzer (M-GGA-918).
+`tidy_ghg_analyzer()` reads the raw analyser file, keeps the GHG concentrations with the analyser's date and time, and drops NaN values. It supports the LI-COR Trace Gas Analyzers (LI-7810, LI-7820) and the ABB LGR-ICOS Gas Analyzer (M-GGA-918).
 
 ```{r}
 # The provided file is a raw data file downloaded from 
@@ -45,7 +42,7 @@ ch4 <- tidy_ghg_analyzer(ghg_data_path, "ch4")
 ch4[c(1:3), ]
 ```
 
-Sometimes, the date and time recorded by the analyzer do not match the actual date and time we recorded in situ. Therefore, we need to convert the `date_time` column from the previous step to align with the real-life time, if there are any discrepancies:
+If the analyser clock differs from real time, shift `date_time` with `convert_time()`:
 
 ```{r}
 # The analyzer's time was assumed to be 
@@ -56,11 +53,11 @@ ch4[c(1:3), c(5:6)]
 
 ## Calculate the slope — `calculate_regression()`
 
-We first need to obtain the slope from the linear regression of GHG concentration changes over time within the chamber to calculate the flux. This can be done by defining the measurement time interval from a reference file (see Method 1 below), directly in R (see Method 2 below), or from a compact inline string via `make_reference()` (see Method 3 below).
+The flux needs the slope of chamber GHG concentration over time. The measurement start times can come from an Excel file (Method 1), a data frame built in R (Method 2) or an inline string passed to `make_reference()` (Method 3).
 
 ### Method 1: Load from excel
 
-In Excel, enter the date and time when the GHG flux measurement started, then load the file into R. Make sure the column containing the date and time information is formatted in ISO 8601 as `YYYY-MM-DD hh:mm:ss`.
+Enter each measurement's start date and time in Excel as ISO 8601 (`YYYY-MM-DD hh:mm:ss`) and read the file into R.
 
 ```{r}
 ref_data_path <- system.file("extdata", "reference.xlsx", package = "aelab", mustWork = T)
@@ -68,14 +65,11 @@ ref <- read_excel(ref_data_path)
 ref
 ```
 
-Now, we can perform regressions on the GHG concentrations using `calculate_regression()`. The data frame passed to its `reference_df` argument — here, `ref` — must contain a `date_time` column (measurement start times) and a `site` column; the argument names `reference_time = "date_time"` and `site = "site"` are the defaults. With `analyzer_code` (e.g. `"1337"`) only the rows whose `analyzer` column contains that text are used; the default `analyzer_code = NULL` uses all rows and needs no `analyzer` column.
+`calculate_regression()` fits the slopes. Its `reference_df` (here `ref`) must contain a `date_time` column (measurement start times) and a `site` column; the argument names `reference_time = "date_time"` and `site = "site"` are the defaults. With `analyzer_code` (e.g. `"1337"`) only the rows whose `analyzer` column contains that text are used; the default `analyzer_code = NULL` uses all rows and needs no `analyzer` column.
 
 ### Window type
 
-Two window modes are available via `window_type`:
-
-- **`"sliding"`**: moves a fixed-length sub-window (default `num_rows = 300` rows ≈ 5 min) across the full measurement period and keeps the position with the highest R². Useful when the exact measurement start is uncertain.
-- **`"fixed"`** (default): fits a single window of `duration_minutes` starting at `start_offset_s` seconds after the reference time. More reproducible — all gases are evaluated over the same interval. The first 30 s of chamber deployment — the "dead band" — are mechanically disturbed; they are skipped by default (`start_offset_s = 30`; it was 0 up to aelab 1.2.0).
+`window_type = "fixed"` (default) fits one window of `duration_minutes` starting `start_offset_s` seconds after the reference time, so all gases share the same interval. The first 30 s after chamber deployment (the "dead band") are disturbed and are skipped by default (`start_offset_s = 30`; it was 0 up to aelab 1.2.0). `window_type = "sliding"` moves a sub-window of `num_rows` readings (default 300 ≈ 5 min) across the period and keeps the position with the highest R², for when the start time is uncertain. See `?calculate_regression` for all options.
 
 ```{r}
 # Sliding window: best 5-min sub-window within 7-min period
@@ -91,17 +85,17 @@ calculate_regression(ch4, ref, ghg = "CH4", reference_time = "date_time",
 
 ### Per-row window overrides
 
-When `reference_df` contains a `duration_minutes` and/or `start_offset_s` column, a non-`NA` value in that column overrides the global parameter for that specific measurement. Rows without the column, or with `NA`, fall back to the global value. This is useful when individual closures have different deployment lengths or when one measurement needs a longer dead-band skip.
+A non-`NA` `duration_minutes` or `start_offset_s` column in `reference_df` overrides the global value for that measurement; missing columns or `NA` fall back to the global value.
 
 ### Model selection
 
-The `fit_type` parameter controls the regression model:
+`fit_type` sets the regression model:
 
-- **`"linear"`** (default): ordinary least-squares slope. Valid when concentration change is small relative to ambient.
-- **`"quadratic"`**: second-order polynomial; the reported slope is the initial rate at t = 0 (the coefficient of *t*).
-- **`"exp_tz"`** / **`"exp_zhao18"`**: exponential models with a linear term (Zhao et al. 2018); the `exp_tz` slope is evaluated at `t_zero`, the `exp_zhao18` slope at its fitted t0.
-- **`"exp_hm"`**: the Hutchinson-Mosier exponential without the linear term, for comparison; its slope is evaluated at `t_zero`, and `"auto"` never chooses it.
-- **`"auto"`**: tries linear → quadratic → exp_tz in sequence, accepting a more complex model only when its AICc is lower (Kutzbach et al. 2007), a quadratic only when it levels off rather than accelerates (Levy et al. 2011), and an exponential only when its curvature parameter *b* does not exceed κ~max~ (Hüppi et al. 2018). The model chosen for each measurement is recorded in the `fit_used` output column.
+- **`"linear"`** (default): ordinary least-squares slope; valid when the concentration change is small relative to ambient.
+- **`"quadratic"`**: the slope is the initial rate at t = 0 (the coefficient of *t*).
+- **`"exp_tz"`** / **`"exp_zhao18"`**: exponential models with a linear term [@Zhao2018Calculation]; `exp_tz` is evaluated at `t_zero`, `exp_zhao18` at its fitted t0.
+- **`"exp_hm"`**: Hutchinson-Mosier exponential without the linear term, evaluated at `t_zero`; for comparison only, `"auto"` never chooses it.
+- **`"auto"`**: tries linear → quadratic → exp_tz, accepting a more complex model only when its AICc is lower [@Kutzbach2007CO2], a quadratic only when it levels off rather than accelerates [@Levy2011Quantification], and an exponential only when its curvature parameter *b* does not exceed κ~max~ [@Huppi2018Restricting]. The chosen model is in the `fit_used` column.
 
 When `fit_type = "auto"` or `window_type = "pareto"`, analyser precision comes from `instrument_precision` (see Quality flags below) or, if that is not supplied, from the `CH4_prec`/`CO2_prec`/`N2O_prec` column that `tidy_ghg_analyzer()` adds to LI-COR data (values from the built-in `analyzer_precision` dataset). Other data need `instrument_precision`.
 
@@ -128,12 +122,12 @@ The flag is a label only: `calculate_regression()` keeps the fitted slope for ev
 
 Two optional parameters add to the quality control:
 
-- **`instrument_precision`**: analyser precision in the unit of the gas column (ppm for CO2, ppb for LI-COR CH4 and N2O). Slopes whose absolute value falls below the minimum detectable slope get `below_mdf = TRUE`; their `flag` does not change. There is no agreed form of this limit, so `mdf_method` sets it: `"christiansen"` (default) is `precision / window_duration_s` (Christiansen et al. 2015, p. 50; also goFlux), and `"maier"` is `precision / (window_duration_s * sqrt(n_obs))` (Maier et al. 2022, Eq. 4), which is lenient for a regression slope: most closures without any flux still exceed it. Also used by `fit_type = "auto"` to compute κ~max~ per measurement.
-- **`g_factor_threshold`**: when `fit_type = "auto"` selects a nonlinear model, the g-factor (chosen slope / linear baseline slope) is computed and recorded in the `g_factor` output column. If `abs(g_factor) > g_factor_threshold`, the flag is overridden to `"discard"` (Gaudard et al. 2025). Default `NULL` (disabled).
+- **`instrument_precision`**: analyser precision in the unit of the gas column (ppm for CO2, ppb for LI-COR CH4 and N2O). Slopes whose absolute value falls below the minimum detectable slope get `below_mdf = TRUE`; their `flag` does not change. There is no agreed form of this limit, so `mdf_method` sets it: `"christiansen"` (default) is `precision / window_duration_s` [@Christiansen2015Comparison, p. 50; also used in goFlux, @Rheault2024GoFlux], and `"maier"` is `precision / (window_duration_s * sqrt(n_obs))` [@Maier2022Introduction, Eq. 4], which is lenient for a regression slope: most closures without any flux still exceed it. Also used by `fit_type = "auto"` to compute κ~max~ per measurement.
+- **`g_factor_threshold`**: when `fit_type = "auto"` selects a nonlinear model, the g-factor (chosen slope / linear baseline slope) is computed and recorded in the `g_factor` output column. If `abs(g_factor) > g_factor_threshold`, the flag is overridden to `"discard"` [@Gaudard2025Fluxible]. Default `NULL` (disabled).
 
 ### Method 2: Type directly in R
 
-The reference information can also be constructed directly in R as a data frame.
+The reference can also be a data frame built in R.
 
 ```{r}
 ref_direct <- data.frame(
@@ -160,7 +154,7 @@ slopes[, c("gas", "slope", "slope_unit", "flag")]
 
 ### Method 3: Using `make_reference()`
 
-`make_reference()` builds a `reference_df` from a compact multiline string — one closure per line, whitespace-separated: `time  site  analyzer  [dur=N]  [off=N]`. This avoids maintaining a separate Excel file for small campaigns or ad-hoc measurements.
+`make_reference()` builds a `reference_df` from a compact multiline string — one closure per line, whitespace-separated: `time  site  analyzer  [dur=N]  [off=N]`, which saves keeping an Excel file for small campaigns.
 
 ```{r}
 make_reference(
@@ -200,7 +194,7 @@ make_reference(
 
 ## Calculate the flux — `calculate_ghg_flux()`
 
-The equation we used to calculate the GHG flux was derived from Yong et al. (2024), with terms for air pressure and water vapour as in goFlux (Rheault et al. 2024):
+The flux equation follows @Yong2024Tidal, with terms for air pressure and water vapour as in goFlux [@Rheault2024GoFlux]:
 
 $$
 F = \frac{S \times V \times P \times (1 - x_{H_2O}) \times c}{R \times T \times A}
@@ -208,7 +202,7 @@ $$
 
 where S is the slope obtained from the linear regression of GHG concentration changes over time (ppm s$^{-1}$; ppb slopes such as LI-COR CH4 and N2O are divided by 1000, using the `slope_unit` column that `calculate_regression()` takes from `tidy_ghg_analyzer()` data, or `conc_unit = "ppb"` when there is no such column), V is the chamber volume (liters), P is the air pressure (atm), $x_{H_2O}$ is the water vapour mole fraction (mol mol$^{-1}$), c is the conversion factor from seconds to hours, R is the ideal gas constant (0.082 L atm K$^{−1}$ mol$^{−1}$), T is the temperature inside the chamber (kelvin), and A is the surface area of the chamber (m$^2$).
 
-Therefore, the function `calculate_ghg_flux()` requires a dataframe with columns for the slope, area, volume, and temperature. Note that the units of the parameters must match those described above, resulting in a flux with units of mmol m$^{-2}$ h$^{-1}$.
+`calculate_ghg_flux()` takes a data frame with slope, area, volume and temperature columns in the units above and returns the flux in mmol m$^{-2}$ h$^{-1}$.
 
 Pressure and water vapour are optional: name a column with air pressure in kPa in `pressure` and one with water vapour in ppm in `h2o` (for example `h2o_start` from `calculate_regression()`), and the function converts them. Without them, P is 1 atm and the air is treated as dry.
 
@@ -227,7 +221,7 @@ calculate_ghg_flux(flux_ch4)
 
 ### Separating CH4 diffusion and ebullition
 
-With `bubble_detection = TRUE`, `calculate_regression()` splits each CH4 closure into total, diffusive and ebullitive slopes following the automated method of Minaudo et al. (2026, *Limnology and Oceanography: Methods* 24, e70054, pp. 3-4), with its code archive (Minaudo 2026, Zenodo, doi:10.5281/zenodo.18710431). The split runs on the readings of each closure's final window. For a closure with a bubble, `slope` becomes the total slope (the regression slope is kept in `slope_regression`); without a bubble, `slope` stays the regression slope. `calculate_ghg_flux()` then turns `slope`, `slope_diffusion` and `slope_ebullition` into `flux`, `flux_diffusion` and `flux_ebullition`. Settings that are still being checked with the author are in `ch4_options`; see `?calculate_regression`.
+With `bubble_detection = TRUE`, `calculate_regression()` splits each CH4 closure into total, diffusive and ebullitive slopes following the automated method of @Minaudo2026Uncertainty [pp. 3-4] and its code archive [@Minaudo2026GhgFluxExpert]. The split runs on the readings of each closure's final window. For a closure with a bubble, `slope` becomes the total slope (the regression slope is kept in `slope_regression`); without a bubble, `slope` stays the regression slope. `calculate_ghg_flux()` then turns `slope`, `slope_diffusion` and `slope_ebullition` into `flux`, `flux_diffusion` and `flux_ebullition`. Settings that are still being checked with the author are in `ch4_options`; see `?calculate_regression`.
 
 ```{r}
 t0 <- as.POSIXct("2024-01-01 08:00:00", tz = "Asia/Taipei")
@@ -254,7 +248,7 @@ dec <- data.frame(site = "P1", reference_time = format(t0, "%Y-%m-%d %H:%M:%S"),
 apply_ch4_review(reg, dec)[, c("slope", "slope_diffusion", "ch4_flag", "ch4_decision")]
 ```
 
-Three settings from FluxSeparator (Sø et al. 2024, *Journal of Geophysical Research: Biogeosciences* 129, e2024JG008035) are off by default: `min_rise` (a bubble must raise CH4 by more than this, in the unit of the concentration column; FluxSeparator uses 1 ppm), `bubble_pad` (seconds added around each bubble before the diffusion search; FluxSeparator uses 30 readings at 1 Hz) and `min_diffusion_s` (shortest diffusion segment, default 20 s). Both bubble settings act after the early-bubble rule.
+Three settings from FluxSeparator [@So2024SelfMade] are off by default: `min_rise` (a bubble must raise CH4 by more than this, in the unit of the concentration column; FluxSeparator uses 1 ppm), `bubble_pad` (seconds added around each bubble before the diffusion search; FluxSeparator uses 30 readings at 1 Hz) and `min_diffusion_s` (shortest diffusion segment, default 20 s). Both bubble settings act after the early-bubble rule.
 
 ```{r}
 reg2 <- calculate_regression(readings, ref, "CH4", reference_time = "date_time", site = "site",
@@ -279,11 +273,7 @@ flux[, c("ch4_decision", "flux", "flux_diffusion", "flux_ebullition", "flux_mg")
 
 ### `convert_ghg_unit()`
 
-`convert_ghg_unit()` converts a GHG flux value between any supported flux units. The default output is µg m⁻² h⁻¹, but the target unit is fully configurable via `to_mass`, `to_area`, and `to_time`. The function is vectorized over numeric columns and works directly inside `dplyr::mutate()`.
-
-- **Numeric input** (scalar or vector): returns a numeric value/vector.
-- **Character string input** (e.g., mean ± SD notation): converts each embedded number in-place and returns the modified string. Works in `dplyr::mutate()` for character columns.
-- **`NA` input**: returns `NA` without error.
+`convert_ghg_unit()` converts GHG fluxes between units; the default output is µg m⁻² h⁻¹, and `to_mass`, `to_area` and `to_time` set another target. It is vectorised, works inside `dplyr::mutate()`, returns `NA` for `NA`, and converts each number inside a character string such as "mean ± SD" (see `?convert_ghg_unit`).
 
 ```{r}
 # Numeric input: 97 mg CH4 m-2 h-1 → µg m-2 h-1 (default target)
@@ -302,7 +292,7 @@ convert_ghg_unit("0.002 ± 0.003", ghg = "ch4", mass = "mmol", area = "m2", time
 
 ### `calculate_MDF()`
 
-`calculate_MDF()` calculates the Minimum Detectable Flux (MDF) for a static chamber system. This is useful for evaluating whether a gas analyser is precise enough to detect fluxes at the expected magnitude of the study site. `mdf_method` sets the form, as in `calculate_regression()`; `data_point_n` is only used by `"maier"`.
+`calculate_MDF()` gives the minimum detectable flux (MDF) of a static chamber system, to check whether an analyser can detect the fluxes expected at a site. `mdf_method` sets the form, as in `calculate_regression()`; `data_point_n` is only used by `"maier"`.
 
 ```{r}
 calculate_MDF(
@@ -325,11 +315,11 @@ calculate_total_co2e(co2 = 4.02, ch4 = 0.001, n2o = 0.003, verbose = TRUE)
 
 # NEM calculation
 
-The change in oxygen concentration in the water reflects the balance between photosynthetic production, respiratory consumption, and physical exchange at the water-atmosphere interface. By measuring dissolved oxygen (DO) concentrations at high frequency with in situ data loggers, we can calculate gross primary production (GPP), ecosystem respiration (ER), and net ecosystem metabolism (NEM), as detailed by Staehr et al. (2010).
+Changes in dissolved oxygen (DO) reflect photosynthesis, respiration and air-water exchange. From high-frequency DO logger data, aelab calculates gross primary production (GPP), ecosystem respiration (ER) and net ecosystem metabolism (NEM) with the diel oxygen technique [@Staehr2010Lake].
 
 ## Load and process the HOBO logger data — `process_hobo()`
 
-First, we need to obtain the necessary parameters from the raw data downloaded from the data loggers. `process_hobo()` removes unnecessary rows and columns, extracts the dissolved oxygen concentration and water temperature along with their date and time, drops rows with `NA` values, and labels the output with the supplied `no_hobo` identifier for use in later steps.
+`process_hobo()` reads a logger export, keeps DO, water temperature and date-time, drops `NA` rows, and labels the output with the `no_hobo` identifier used in later steps.
 
 ```{r}
 hobo_data_path <- system.file("extdata", "ex_hobo.csv", package = "aelab")
@@ -339,7 +329,7 @@ do[c(1:3), ]
 
 `process_hobo()` accepts both Chinese (上午/下午) and English (AM/PM or 24-hour) HOBOware locale exports. For `type = "do"` (the default, used above for a HOBO U26 Dissolved Oxygen Data Logger), it also drops readings with a negative (sensor-error) DO or temperature value. Set `type = "temp"` to process a HOBO Pro v2 Temperature/RH Logger instead, which returns `air_temp` and `rh` columns in place of `do` and `temp`, with one row per reading.
 
-The air pressure and wind speed at the sampling site should be obtained either manually or from a nearby weather station. `process_weather()` tidies the CSV file downloaded from Taiwan's weather station. In addition to extracting the columns with air pressure and wind speed values, it also duplicates the hourly data to match the half-hourly recorded frequency of the DO concentrations.
+Air pressure and wind speed come from a nearby weather station or are entered by hand. `process_weather()` tidies a CSV from Taiwan's weather stations, keeps air pressure and wind speed, and repeats the hourly values to match the half-hourly DO readings.
 
 ```{r}
 weather_data_path <- system.file("extdata", "ex_weather.csv", package = "aelab")
@@ -347,7 +337,7 @@ weather <- process_weather(weather_data_path, date = "2024-04-10", zone = "zone_
 weather[c(1:5), ]
 ```
 
-In addition to the previously mentioned parameters, we also need the water depth, salinity, start and end date and time of the data logger deployment, and the sunrise and sunset times during that period. These parameters can be entered in Excel and then imported into R using `process_info()` to ensure that all necessary parameters are included. The column `zone` corresponds to `process_weather()`, and column `no_hobo` corresponds to `process_hobo()`.
+Water depth, salinity, deployment start and end, and sunrise and sunset times are entered in Excel and read with `process_info()`. Its `zone` column matches `process_weather()` and its `no_hobo` column matches `process_hobo()`.
 
 ```{r}
 info_data_path <- system.file("extdata", "info.xlsx", package = "aelab")
@@ -355,7 +345,7 @@ info <- process_info(info_data_path)
 info
 ```
 
-We can then merge the air pressure and wind speed data from `process_weather()` with the processed logger data, combine the result with the remaining parameters using the `zone` and `no_hobo` columns, and use `plot_hobo()` to inspect the resulting DO concentrations.
+Merge weather and logger data, join the site information by `zone` and `no_hobo`, and inspect DO with `plot_hobo()`.
 
 ```{r}
 data <- merge(weather, do, by = "date_time")
@@ -443,9 +433,7 @@ calculate_do(merged_df)
 
 # Statistical analysis
 
-aelab provides a small suite of statistical helpers that cover a typical aquatic ecology workflow: describe your data, check for outliers, test normality, transform if needed, and choose between a parametric or non-parametric group comparison.
-
-The examples below use a simple self-contained data frame with three groups.
+The statistical helpers follow a common workflow: describe the data, check outliers, test normality, transform if needed, then compare groups with a parametric or non-parametric test. The examples use a data frame with three groups.
 
 ```{r}
 set.seed(42)
@@ -565,23 +553,3 @@ plot_box(df_vis, site, ch4, site) +
 ```
 
 # References
-
-Gaudard, J., Telford, R. J., & Halbritter, A. H. (2025). fluxible: An R package to process ecosystem gas fluxes from closed-loop chambers in an automated and reproducible way. Methods in Ecology and Evolution, 00, 1–9. https://doi.org/10.1111/2041-210X.70161
-
-Hüppi, R., Felber, R., Krauss, M., Six, J., Leifeld, J., & Fuß, R. (2018). Restricting the nonlinearity parameter in soil greenhouse gas flux calculations for more reliable flux estimates. PLOS ONE, 13(7), e0200876. https://doi.org/10.1371/journal.pone.0200876
-
-Kutzbach, L., Schneider, J., Sachs, T., Giebels, M., Nykänen, H., Shurpali, N. J., Martikainen, P. J., Alm, J., & Wilmking, M. (2007). CO2 flux determination by closed-chamber methods can be seriously biased by inappropriate application of linear regression. Biogeosciences, 4(6), 1005–1025. https://doi.org/10.5194/bg-4-1005-2007
-
-Levy, P. E., Gray, A., Leeson, S. R., Gaiawyn, J., Kelly, M. P. C., Cooper, M. D. A., Dinsmore, K. J., Jones, S. K., & Sheppard, L. J. (2011). Quantification of uncertainty in trace gas fluxes measured by the static chamber method. European Journal of Soil Science, 62(6), 811–821. https://doi.org/10.1111/j.1365-2389.2011.01403.x
-
-Minaudo, C., et al. (2026). Uncertainty in aquatic greenhouse gas flux estimates arises from subjective processing of floating chamber time series. Limnology and Oceanography: Methods, 24, e70054. https://doi.org/10.1002/lom3.70054
-
-Minaudo, C. (2026). camilleminaudo/ghg-flux-expert: Code to reproduce results from Minaudo et al., 2026 (v1.0). Zenodo. https://doi.org/10.5281/zenodo.18710431
-
-Sø, J. S., et al. (2024). Self-made equipment for automatic methane diffusion and ebullition measurements from aquatic environments. Journal of Geophysical Research: Biogeosciences, 129, e2024JG008035. https://doi.org/10.1029/2024JG008035
-
-Staehr, P. A., Bade, D., Van de Bogert, M. C., Koch, G. R., Williamson, C., Hanson, P., Cole, J. J., & Kratz, T. (2010). Lake metabolism and the diel oxygen technique: State of the science. Limnology and Oceanography: Methods, 8(11), 628–644. https://doi.org/10.4319/lom.2010.8.0628
-
-Yong, Z.-J., Lin, W.-J., Lin, C.-W., & Lin, H.-J. (2024). Tidal influence on carbon dioxide and methane fluxes from tree stems and soils in mangrove forests. Biogeosciences, 21(22), 5247–5260. https://doi.org/10.5194/bg-21-5247-2024
-
-Zhao, P., Hammerle, A., Zeeman, M., & Wohlfahrt, G. (2018). On the calculation of daytime CO2 fluxes measured by automated closed transparent chambers. Agricultural and Forest Meteorology, 263, 267–275. https://doi.org/10.1016/j.agrformet.2018.08.022
