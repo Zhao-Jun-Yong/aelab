@@ -1,8 +1,12 @@
-## Update: v1.2.0
+## Update: v1.3.0
 
-This updates the CRAN version 1.1.3. The main changes are in the greenhouse gas
-flux functions; NEWS.md lists all of them, including changed defaults in
-`calculate_regression()`.
+This updates the CRAN version 1.2.0 and fixes the BLIS additional issue
+(r-devel, Fedora, 2026-12-08): a test of `calculate_regression(fit_type = "auto")`
+used noise-free data, and the choice between the linear and quadratic fit was
+decided by rounding noise that depends on the BLAS. Fits with a residual sum of
+squares at rounding level are now treated as exact, so the linear fit is kept on
+every BLAS. The release also carries changed defaults in `calculate_regression()`;
+NEWS.md lists all changes.
 
 ### Notes on `\dontrun` in examples
 
@@ -15,12 +19,7 @@ syntactically correct and functional on systems where the font is installed.
 
 ### R CMD check results
 
-0 errors | 0 warnings | 1 note (macOS, R 4.6.1, `--as-cran`)
-
-* NOTE: HTML validation was skipped because the local 'tidy' is too old; not a
-  package issue.
-
-The package was also checked with `TZ=UTC`: 0 errors | 0 warnings | 0 notes.
+0 errors | 0 warnings | 0 notes (macOS, `devtools::check(cran = TRUE)`)
 
 ### Reverse dependencies
 

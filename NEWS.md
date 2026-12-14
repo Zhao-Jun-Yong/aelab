@@ -1,5 +1,8 @@
-# aelab (development version)
+# aelab 1.3.0
 
+* `calculate_regression(fit_type = "auto")` treats a fit whose residual sum of squares is at rounding
+  level as exact, so noise-free data keep the linear fit on every BLAS. Under BLIS the quadratic fit
+  was picked for an exact line (CRAN additional issue for 1.2.0).
 * `process_weather_mh()` sets the small CWA missing-value codes (-9.5, -9.6, -9.7) to `NA` and trace rain
   (-9.8) to 0. They were read as real values, so `rain_mm` changes for files with trace rain.
 * **`calculate_regression()` skips the first 30 s by default**: `start_offset_s` is now 30 for

@@ -163,7 +163,10 @@
       n <- length(res$residuals); k <- .n_fit_params(res$fit_used) + 1
       rss <- sum(res$residuals^2)
       if (n - k - 1 <= 0) return(NA_real_)
-      if (rss <= 0) return(-Inf)  # exact fit
+      # Exact fit up to rounding: data on a perfect line or curve leave RSS at
+      # floating-point noise, whose size depends on the BLAS. Treat it as 0 so ties
+      # keep the simpler model on every platform (CRAN BLIS check, Dec 2026).
+      if (rss <= .Machine$double.eps * ss_tot) return(-Inf)
       n * log(rss / n) + 2 * k + 2 * k * (k + 1) / (n - k - 1)
     }
     best_aicc <- .aicc(best)
