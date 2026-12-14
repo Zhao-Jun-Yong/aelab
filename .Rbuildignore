@@ -11,3 +11,4 @@
 ^\.claude$
 \.xlsxrev$
 \.DS_Store$
+^\.github$
