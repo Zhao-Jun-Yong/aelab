@@ -172,3 +172,11 @@ test_that("rows with nothing fitted have NA r_square and fit_used", {
   fit <- bubble_closure("B1")
   expect_false(is.na(fit$r_square) || is.na(fit$fit_used))
 })
+
+test_that("calculate_MDF needs data_point_n only for the maier form", {
+  args <- list(precision_ppm = 1, closure_time_s = 300, chamber_volume_m3 = 0.0064,
+               temperature_C = 25, chamber_area_m2 = 0.07)
+  expect_equal(do.call(calculate_MDF, args)$MDF,
+               do.call(calculate_MDF, c(args, data_point_n = 300))$MDF)
+  expect_error(do.call(calculate_MDF, c(args, mdf_method = "maier")), "needs data_point_n")
+})

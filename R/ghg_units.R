@@ -67,12 +67,13 @@
 convert_ghg_unit <- function(input, ghg, mass = "\u00b5g", area = "m2",
                              time = "hr", to_mass = "\u00b5g", to_area = "m2",
                              to_time = "hr", digits = NULL, ratio = FALSE) {
-  valid_masses <- c("mmol", "mg", "g", "\u00b5g", "nmol", "Mg", "\u00b5mol", "mol")
+  valid_masses <- c("mmol", "mg", "g", "ug", "nmol", "Mg", "umol", "mol")
   valid_areas  <- c("ha", "m2")
   valid_times  <- c("yr", "day", "hr", "sec", "min")
 
   molar_mass <- .molar_mass(ghg)
-  micro <- function(x) sub("^[u\u03bc](g|mol)$", "\u00b5\\1", x)
+  # ASCII keys inside: switch() labels are symbols, and a non-UTF-8 locale cannot hold "\u00b5"
+  micro <- function(x) sub("^[\u00b5\u03bc](g|mol)$", "u\\1", x)
   mass <- micro(mass)
   to_mass <- micro(to_mass)
   if (!(mass    %in% valid_masses)) stop(paste("Invalid mass. One of:",    paste(valid_masses, collapse = ", ")))
@@ -82,7 +83,7 @@ convert_ghg_unit <- function(input, ghg, mass = "\u00b5g", area = "m2",
   if (!(to_area %in% valid_areas))  stop(paste("Invalid to_area. One of:", paste(valid_areas,  collapse = ", ")))
   if (!(to_time %in% valid_times))  stop(paste("Invalid to_time. One of:", paste(valid_times,  collapse = ", ")))
 
-  if (ratio && mass %in% c("mmol", "nmol", "\u00b5mol", "mol"))
+  if (ratio && mass %in% c("mmol", "nmol", "umol", "mol"))
     stop("ratio = TRUE needs a mass unit (not mol): 1 mol of C or N is 1 mol of gas.")
 
   # Vectorize \u2014 validation runs once here, not once per element
@@ -102,10 +103,10 @@ convert_ghg_unit <- function(input, ghg, mass = "\u00b5g", area = "m2",
       "mmol"      = value * molar_mass * 1000,
       "mg"        = value * 1000,
       "g"         = value * 1000000,
-      "\u00b5g"   = value,
+      "ug"        = value,
       "nmol"      = (value * molar_mass) / 1000,
       "Mg"        = value * 1e+12,
-      "\u00b5mol" = value * molar_mass,
+      "umol"      = value * molar_mass,
       "mol"       = value * molar_mass * 1000000
     )
     # Convert area to m2
@@ -126,10 +127,10 @@ convert_ghg_unit <- function(input, ghg, mass = "\u00b5g", area = "m2",
       "mmol"      = value / (molar_mass * 1000),
       "mg"        = value / 1000,
       "g"         = value / 1000000,
-      "\u00b5g"        = value,
+      "ug"        = value,
       "nmol"      = value * 1000 / molar_mass,
       "Mg"        = value / 1e12,
-      "\u00b5mol"      = value / molar_mass,
+      "umol"      = value / molar_mass,
       "mol"       = value / (molar_mass * 1000000)
     )
     if (to_area == "ha") value <- value * 10000
@@ -177,8 +178,8 @@ convert_ghg_unit <- function(input, ghg, mass = "\u00b5g", area = "m2",
 #'   GHG measurement system.
 #' @param precision_ppm Precision of the gas analyser (ppm).
 #' @param closure_time_s Closure time of the measurement (seconds).
-#' @param data_point_n Number of data points recorded during the closure period. Required, but
-#'   only used by \code{mdf_method = "maier"}.
+#' @param data_point_n Number of data points recorded during the closure period. Needed only for
+#'   \code{mdf_method = "maier"}; default \code{NULL}.
 #' @param chamber_volume_m3 Internal volume of the chamber (m\eqn{^3}).
 #' @param temperature_C Air temperature at the measurement location (\eqn{^\circ}C).
 #' @param chamber_area_m2 Base area of the chamber (m\eqn{^2}).
@@ -213,11 +214,13 @@ convert_ghg_unit <- function(input, ghg, mass = "\u00b5g", area = "m2",
 #' from soils using non-steady-state chambers. \emph{Journal of Plant Nutrition and Soil Science},
 #' 185(4), 447-461. \doi{10.1002/jpln.202200199}
 #' @export
-calculate_MDF <- function(precision_ppm, closure_time_s, data_point_n,
+calculate_MDF <- function(precision_ppm, closure_time_s, data_point_n = NULL,
                           chamber_volume_m3, temperature_C, chamber_area_m2,
                           pressure_pa = 101325, ideal_constant = 8.314,
                           ghg = "co2", mdf_method = c("christiansen", "maier")) {
   mdf_method <- match.arg(mdf_method)
+  if (mdf_method == "maier" && is.null(data_point_n))
+    stop("mdf_method = \"maier\" needs data_point_n.")
   if (any(c(precision_ppm, closure_time_s, data_point_n,
             chamber_volume_m3, temperature_C, chamber_area_m2) <= 0)) {
     stop("All parameters must be positive and non-zero.")

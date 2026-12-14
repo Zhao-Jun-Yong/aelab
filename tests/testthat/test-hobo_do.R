@@ -180,3 +180,25 @@ test_that("calculate_do calculates correctly", {
   expect_true(all(!is.na(data$gpp)))
   expect_true(all(!is.na(data$r_day)))
 })
+
+test_that("combine_hobo reads every file with the prefix and labels the logger", {
+  data <- combine_hobo(test_path("ref"), file_prefix = "ex_ho")
+  expect_identical(names(data), c("date_time", "do", "temp", "no_hobo"))
+  expect_true(nrow(data) > 0)
+  expect_identical(unique(data$no_hobo), "bo")
+})
+
+test_that("combine_weather binds one file per day", {
+  dir <- system.file("extdata", package = "aelab")
+  data <- combine_weather(file.path(dir, "ex_"), "2024-01-01", "2024-01-02", "zone_A")
+  one <- process_weather(file.path(dir, "ex_2024-01-01.csv"), "2024-01-01", "zone_A")
+  expect_identical(names(data), names(one))
+  expect_equal(nrow(data), 2 * nrow(one))
+  expect_equal(min(data$date_time), min(one$date_time))
+})
+
+test_that("plot_hobo returns a ggplot of DO over time", {
+  p <- plot_hobo(process_hobo(test_file("ex_hobo.csv"), no_hobo = "test"))
+  expect_s3_class(p, "ggplot")
+  expect_no_error(ggplot2::ggplot_build(p))
+})

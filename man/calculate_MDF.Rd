@@ -7,7 +7,7 @@
 calculate_MDF(
   precision_ppm,
   closure_time_s,
-  data_point_n,
+  data_point_n = NULL,
   chamber_volume_m3,
   temperature_C,
   chamber_area_m2,
@@ -22,8 +22,8 @@ calculate_MDF(
 
 \item{closure_time_s}{Closure time of the measurement (seconds).}
 
-\item{data_point_n}{Number of data points recorded during the closure period. Required, but
-only used by \code{mdf_method = "maier"}.}
+\item{data_point_n}{Number of data points recorded during the closure period. Needed only for
+\code{mdf_method = "maier"}; default \code{NULL}.}
 
 \item{chamber_volume_m3}{Internal volume of the chamber (m\eqn{^3}).}
 

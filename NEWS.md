@@ -1,5 +1,8 @@
 # aelab 1.3.0
 
+* `convert_ghg_unit()` uses ASCII unit names inside, so it works in a non-UTF-8 locale. It returned
+  `NULL` there because the "µg" and "µmol" labels could not be translated.
+* `calculate_MDF()`: `data_point_n` defaults to `NULL` and is required only for `mdf_method = "maier"`.
 * `calculate_regression(fit_type = "auto")` treats a fit whose residual sum of squares is at rounding
   level as exact, so noise-free data keep the linear fit on every BLAS. Under BLIS the quadratic fit
   was picked for an exact line (CRAN additional issue for 1.2.0).
