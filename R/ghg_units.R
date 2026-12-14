@@ -221,6 +221,7 @@ calculate_MDF <- function(precision_ppm, closure_time_s, data_point_n = NULL,
   mdf_method <- match.arg(mdf_method)
   if (mdf_method == "maier" && is.null(data_point_n))
     stop("mdf_method = \"maier\" needs data_point_n.")
+  # TODO: temperature_C <= 0 is rejected here, though the formula uses kelvin; allow > -273.15.
   if (any(c(precision_ppm, closure_time_s, data_point_n,
             chamber_volume_m3, temperature_C, chamber_area_m2) <= 0)) {
     stop("All parameters must be positive and non-zero.")
