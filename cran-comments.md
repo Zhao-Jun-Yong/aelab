@@ -23,6 +23,7 @@ syntactically correct and functional on systems where the font is installed.
 0 errors | 0 warnings | 0 notes on:
 
 * macOS, R 4.6.1, `devtools::check(cran = TRUE)`
+* win-builder, R-devel (2026-12-12 r91071 ucrt): Status OK
 * R-hub (Fedora 44, R-devel 2026-12-12/13): linux, atlas (ATLAS BLAS), mkl (MKL BLAS):
   Status OK on all three. BLIS itself is not available on R-hub; ATLAS and MKL were
   used as alternative BLAS.
