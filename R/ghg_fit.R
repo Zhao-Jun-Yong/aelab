@@ -94,16 +94,19 @@
                            kappamax = NULL, instrument_precision = NULL) {
   ss_tot <- sum((conc - mean(conc))^2)
 
+  # Constant readings: summary()'s R2 is 0/0 at rounding level, NaN on some BLAS (ATLAS); use 0.
+  .r2 <- function(fit) if (ss_tot > 0) summary(fit)$r.squared else 0
+
   .lm_result <- function() {
     fit <- .poly_fit(conc, elapsed_s)
-    list(slope = unname(stats::coef(fit)[2]), r_square = summary(fit)$r.squared,
+    list(slope = unname(stats::coef(fit)[2]), r_square = .r2(fit),
          b_param = NA_real_, fit_used = "linear", residuals = stats::residuals(fit),
          kmax_used = NA_real_, slope_se = .lm_slope_se(fit))
   }
 
   .quad_result <- function() {
     fit <- .poly_fit(conc, elapsed_s, quadratic = TRUE)
-    list(slope = unname(stats::coef(fit)[2]), r_square = summary(fit)$r.squared,
+    list(slope = unname(stats::coef(fit)[2]), r_square = .r2(fit),
          b_param = NA_real_, fit_used = "quadratic", residuals = stats::residuals(fit),
          kmax_used = NA_real_, curvature = unname(stats::coef(fit)[3]))
   }
@@ -137,7 +140,7 @@
     if (!is.null(kappamax) && res$b_param > kappamax) {
       lin <- .poly_fit(conc, elapsed_s)
       return(list(slope    = unname(stats::coef(lin)[2]),
-                  r_square = summary(lin)$r.squared,
+                  r_square = .r2(lin),
                   b_param  = res$b_param, fit_used = "linear",
                   residuals = stats::residuals(lin), kmax_used = NA_real_,
                   slope_se = .lm_slope_se(lin)))
@@ -165,8 +168,9 @@
       if (n - k - 1 <= 0) return(NA_real_)
       # Exact fit up to rounding: data on a perfect line or curve leave RSS at
       # floating-point noise, whose size depends on the BLAS. Treat it as 0 so ties
-      # keep the simpler model on every platform (CRAN BLIS check, Dec 2026).
-      if (rss <= .Machine$double.eps * ss_tot) return(-Inf)
+      # keep the simpler model on every platform (CRAN BLIS check, Dec 2026). Scaled by
+      # sum(conc^2), not ss_tot, which is 0 for constant readings.
+      if (rss <= .Machine$double.eps * sum(conc^2)) return(-Inf)
       n * log(rss / n) + 2 * k + 2 * k * (k + 1) / (n - k - 1)
     }
     best_aicc <- .aicc(best)

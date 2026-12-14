@@ -250,6 +250,8 @@ test_that("auto: a flat line gives slope 0 (kmax = 0), precision is required", {
   tt <- 0:299
   a <- .fit_ghg_model(rep(400, 300), tt, "auto", t_zero = 0, instrument_precision = 0.5)
   expect_equal(a$slope, 0)
+  expect_equal(a$fit_used, "linear")  # a rounding-level tie keeps the linear fit on every BLAS
+  expect_equal(a$r_square, 0)
   expect_equal(a$b_param, NA_real_)
   expect_error(.fit_ghg_model(400 + 0.01 * tt, tt, "auto", t_zero = 0), "instrument_precision")
 })
